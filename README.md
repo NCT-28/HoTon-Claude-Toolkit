@@ -8,7 +8,7 @@ Source of truth for the toolkit files lives here. Edit here, then re-run
 
 ## Contents
 
-- `mcp/.mcp.json` — serena (code nav), context7 (lib docs), context-mode (large-output sandbox)
+- `mcp/.mcp.json` — serena (code nav), context7 (lib docs) (context-mode comes from its plugin)
 - `claude/settings.json` — 5 hooks wired up (UserPromptSubmit, SessionStart, PreToolUse x1, PostToolUse x2, PreCompact)
 - `claude/hooks/*.sh` — the hook scripts themselves (generic, no project-specific paths)
 - `claude/skills/mcp-workflow.md`, `verification.md` — behavioral skills referenced by CLAUDE.md.template
@@ -70,12 +70,14 @@ manually later):
 This step is skipped (non-fatal, noted in the "Skipped" summary) if `serena`
 isn't on `$PATH`, or if the command itself fails.
 
-Also ensures the [`superpowers`](https://github.com/obra/superpowers) Claude Code
-plugin is installed (`claude plugin marketplace add obra/superpowers` +
-`claude plugin install superpowers@superpowers-dev`) — skipped if already present.
-**This is a global, user-scope install**, not per-project: it applies to every
-project you open, not just the one you're installing the toolkit into. Skip with
-`--skip-plugins`.
+Also installs, or updates to the latest version, these Claude Code plugins:
+[`superpowers`](https://github.com/obra/superpowers),
+[`context-mode`](https://github.com/mksglu/context-mode) and
+[`caveman`](https://github.com/JuliusBrussee/caveman). Runs `uv tool upgrade serena-agent`
+when serena was installed with `uv`. A `context-mode` entry in the project's `.mcp.json`
+that points into the plugin cache is removed, since the plugin provides the server.
+**These are global, user-scope changes**: they apply to every project you open.
+Restart Claude Code to load new versions. Skip with `--skip-plugins`.
 
 ```bash
 ~/Desktop/workplace/develop/HoTon-Project/claude-toolkit/install.sh --skip-index --skip-plugins /path/to/project
@@ -85,7 +87,7 @@ project you open, not just the one you're installing the toolkit into. Skip with
 
 - `jq` (JSON merge/backup diffing)
 - `serena` on `$PATH` for the auto-index step (skipped otherwise)
-- `claude` CLI on `$PATH` for the superpowers plugin step (skipped otherwise)
+- `claude` CLI on `$PATH` for the plugin step (skipped otherwise)
 
 ## Updating the toolkit itself
 

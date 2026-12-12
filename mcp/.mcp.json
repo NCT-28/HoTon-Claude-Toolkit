@@ -22,16 +22,6 @@
                 "@upstash/context7-mcp@latest"
             ],
             "env": {}
-        },
-        "context-mode": {
-            "type": "stdio",
-            "command": "node",
-            "args": [
-                "${HOME}/.claude/plugins/marketplaces/caveman/src/mcp-servers/caveman-shrink/index.js",
-                "node",
-                "${HOME}/.claude/plugins/cache/context-mode/context-mode/1.0.162/start.mjs"
-            ],
-            "env": {}
         }
     }
 }

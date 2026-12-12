@@ -15,9 +15,9 @@
 # backed by the hoton-graphtr MCP server + Docker, and is set up per-project via
 # HoTon-GrapHTR's own scripts/init_graphtr_skills.py, not by this toolkit.
 #
-# Also ensures the `superpowers` Claude Code plugin (github:obra/superpowers) is
-# installed — this is a global, user-scope install (not per-project), skipped if
-# already present. Pass --skip-plugins to skip that.
+# Also installs or updates the `superpowers`, `context-mode` and `caveman` Claude
+# Code plugins and runs `uv tool upgrade serena-agent`. These are global,
+# user-scope changes (not per-project). Pass --skip-plugins to skip them.
 
 set -euo pipefail
 
@@ -105,6 +105,53 @@ for name in mcp-workflow.md verification.md; do
   installed+=(".claude/skills/$name")
 done
 
+# --- plugins + serena: global user-scope, install if missing, else update ---
+# Runs before the .mcp.json step, which needs to know context-mode is installed.
+CONTEXT_MODE_READY=false
+
+plugin_installed() {
+  claude plugin list --json </dev/null 2>/dev/null |
+    jq -e --arg id "$1" 'any(.[]; .id == $id and .scope == "user")' >/dev/null 2>&1
+}
+
+sync_plugin() {
+  local id="$1" source="$2" marketplace="${1#*@}" action=install
+  claude plugin marketplace add "$source" </dev/null >/dev/null 2>&1 || true
+  if ! claude plugin marketplace update "$marketplace" </dev/null >/dev/null 2>&1; then
+    skipped+=("$id marketplace refresh (failed — run 'claude plugin marketplace update $marketplace')")
+  fi
+  if plugin_installed "$id"; then action=update; fi
+  if claude plugin "$action" "$id" --scope user </dev/null >/dev/null 2>&1; then
+    installed+=("$id plugin ($action, global — applies to all projects)")
+  else
+    skipped+=("$id plugin ($action failed — run 'claude plugin $action $id --scope user' manually)")
+  fi
+}
+
+if [ "$SKIP_PLUGINS" = true ]; then
+  skipped+=("plugins and serena upgrade (--skip-plugins passed)")
+else
+  if command -v claude >/dev/null 2>&1; then
+    echo "Installing/updating plugins (global, user-scope)..."
+    sync_plugin superpowers@superpowers-dev obra/superpowers
+    sync_plugin context-mode@context-mode mksglu/context-mode
+    sync_plugin caveman@caveman JuliusBrussee/caveman
+    if plugin_installed context-mode@context-mode; then CONTEXT_MODE_READY=true; fi
+  else
+    skipped+=("plugins ('claude' CLI not on \$PATH)")
+  fi
+
+  if command -v uv >/dev/null 2>&1 && uv tool list 2>/dev/null | grep '^serena-agent ' >/dev/null; then
+    if uv tool upgrade serena-agent </dev/null >/dev/null 2>&1; then
+      installed+=("serena-agent (upgraded)")
+    else
+      skipped+=("serena upgrade (failed — run 'uv tool upgrade serena-agent' manually)")
+    fi
+  else
+    skipped+=("serena upgrade (serena-agent not installed via uv)")
+  fi
+fi
+
 # --- .mcp.json: merge mcpServers, don't clobber project-specific servers ---
 dst="$TARGET/.mcp.json"
 if [ -f "$dst" ]; then
@@ -118,6 +165,15 @@ if [ -f "$dst" ]; then
 else
   cp "$TOOLKIT_DIR/mcp/.mcp.json" "$dst"
   installed+=(".mcp.json")
+fi
+
+# context-mode now ships its MCP server via the plugin. Drop the entry older
+# toolkit versions wrote (pinned cache path); custom entries are left alone.
+if [ "$CONTEXT_MODE_READY" = true ] &&
+  jq -e '(.mcpServers["context-mode"].args // []) | any(contains("plugins/cache/context-mode/"))' "$dst" >/dev/null; then
+  jq 'del(.mcpServers["context-mode"])' "$dst" > "$dst.tmp"
+  mv "$dst.tmp" "$dst"
+  installed+=(".mcp.json (removed pinned context-mode entry)")
 fi
 
 # --- CLAUDE.md: never overwrite existing project content ---
@@ -145,27 +201,6 @@ if [ "$SKIP_INDEX" = false ]; then
   fi
 else
   skipped+=("serena index (--skip-index passed)")
-fi
-
-# --- superpowers plugin: global user-scope, install once if missing ---
-if [ "$SKIP_PLUGINS" = false ]; then
-  if command -v claude >/dev/null 2>&1; then
-    if claude plugin list --json 2>/dev/null | jq -e 'any(.[]; .id == "superpowers@superpowers-dev")' >/dev/null 2>&1; then
-      skipped+=("superpowers plugin (already installed)")
-    else
-      echo "Installing superpowers plugin (global, user-scope)..."
-      claude plugin marketplace add obra/superpowers >/dev/null 2>&1 || true
-      if claude plugin install superpowers@superpowers-dev >/dev/null 2>&1; then
-        installed+=("superpowers@superpowers-dev plugin (global — applies to all projects, not just this one)")
-      else
-        skipped+=("superpowers plugin (install failed — run 'claude plugin marketplace add obra/superpowers && claude plugin install superpowers@superpowers-dev' manually)")
-      fi
-    fi
-  else
-    skipped+=("superpowers plugin ('claude' CLI not on \$PATH)")
-  fi
-else
-  skipped+=("superpowers plugin (--skip-plugins passed)")
 fi
 
 echo
